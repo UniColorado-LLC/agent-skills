@@ -59,3 +59,35 @@ class AskTests(unittest.TestCase):
         code, result = self.run_client(Broken())
         self.assertEqual(code, 1)
         self.assertEqual(result["answer"], "")
+    def test_http_failures_keep_json_and_retry_delay(self):
+        for status, delay, expected in [(400, None, 1), (413, None, 1), (429, "57", 2),
+                                        (503, None, 2), (502, "invalid", 1)]:
+            with self.subTest(status=status):
+                headers = {"Retry-After": delay} if delay else {}
+                error = ask.urllib.error.HTTPError(
+                    ask.ENDPOINT, status, "failure", headers, io.BytesIO(b"private server body")
+                )
+                out = io.StringIO()
+                with patch.object(sys, "argv", ["ask.py", "question", "--conversation", "sample", "--json"]), \
+                        patch.object(ask.urllib.request, "urlopen", side_effect=error), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(ask.main(), expected)
+                self.assertNotIn("private server body", out.getvalue())
+                result = json.loads(out.getvalue())
+                self.assertEqual(result["httpStatus"], status)
+                self.assertEqual(result["retryAfterSeconds"], 57 if status == 429 else None)
+                self.assertEqual(result["conversationId"], "sample")
+                self.assertEqual(result["actions"], [])
+                self.assertEqual(result["answer"], "")
+                self.assertTrue(result["error"])
+
+    def test_network_and_bad_link_errors_are_json(self):
+        for flags in ([], ["--estimate-link", "https://example.test/private"]):
+            out = io.StringIO()
+            with patch.object(sys, "argv", ["ask.py", "question", "--json", *flags]), \
+                    patch.object(ask.urllib.request, "urlopen", side_effect=TimeoutError()) as send, \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(ask.main(), 1)
+            self.assertNotIn("private", out.getvalue())
+            self.assertIsNone(json.loads(out.getvalue())["httpStatus"])
+            self.assertEqual(send.call_count, 0 if flags else 1)

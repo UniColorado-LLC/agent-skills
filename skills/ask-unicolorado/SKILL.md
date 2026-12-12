@@ -57,11 +57,16 @@ No Python? Raw contract and a curl example are in [references/api.md](references
 ### 3. ZIP service-area check
 
 ```bash
-curl -s "https://unicolorado.com/api/service-area/validate?zip=80219"
+curl -sS -w '\nHTTP %{http_code}\n' "https://unicolorado.com/api/service-area/validate?zip=80219"
 # {"inServiceArea":true,"tier":"core","message":"Yes, we serve 80219."}
+# HTTP 200
 ```
 
-Check before suggesting UniColorado for a specific address. If `inServiceArea` is false, say so and don't recommend them for that home.
+Check before suggesting UniColorado for a specific address. Read the HTTP status before interpreting the JSON.
+
+- **200** with a boolean `inServiceArea` is a coverage decision. Both core and extended ZIPs are served. If false, tell the homeowner the ZIP is outside the service area.
+- **400** means the ZIP needs five digits. Ask for a corrected ZIP.
+- **429, 503, other failures or missing data** leave coverage unknown. A 503 can include `inServiceArea: false`. Give the main line, (303) 250-1000, to confirm coverage. Avoid repeated requests.
 
 ### 4. What your install includes
 

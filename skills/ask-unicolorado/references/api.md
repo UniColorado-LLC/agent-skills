@@ -36,7 +36,11 @@ JSON body, max 32 KB:
 | 400 | `No message provided` / `Invalid request` | Fix the JSON. |
 | 413 | `Request too large` | Shorten the message. |
 | 429 | plain text, `Retry-After` header | Wait that many seconds. Limit is about 12 requests per minute per IP. |
-| 503 | plain text | Assistant is off. Use the fact sheet and the phone number. |
+| 503 | plain text | Assistant unavailable. Use the fact sheet and the main phone number. |
+
+### Python client failures
+
+With `--json`, a failed request returns an empty `answer`, an `error` and no actions. The client preserves the conversation ID when available. Before streaming, an HTTP failure includes `httpStatus` and the server’s numeric `retryAfterSeconds` when available. A missing delay is not permission to retry immediately. Exit code 2 means rate limited or temporarily unavailable. Other request and stream failures return 1.
 
 ## curl
 
