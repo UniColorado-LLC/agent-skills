@@ -14,6 +14,7 @@ assistant off (wait, or give the homeowner the phone number).
 """
 
 import argparse
+import http.client
 import json
 import sys
 import urllib.error
@@ -50,10 +51,10 @@ def read_stream(resp):
         line = raw.decode("utf-8").rstrip("\r\n")
         if line == "":
             if event is not None:
-                try:
-                    yield event, json.loads("\n".join(data)) if data else {}
-                except json.JSONDecodeError:
-                    pass
+                payload = json.loads("\n".join(data)) if data else {}
+                if not isinstance(payload, dict):
+                    raise ValueError("Invalid event data")
+                yield event, payload
             event, data = None, []
         elif line.startswith("event:"):
             event = line[6:].strip()
@@ -106,20 +107,32 @@ def main() -> int:
         return 1
 
     answer, done, error, conversation = "", None, None, args.conversation
-    with resp:
-        for event, data in read_stream(resp):
-            if event == "status":
-                conversation = data.get("conversationId", conversation)
-            elif event == "delta":
-                answer += data.get("t", "")
-            elif event == "reset":
-                # The model began, then called a tool: drop the fragment.
-                answer = ""
-            elif event == "done":
-                done = data
-                conversation = data.get("conversationId", conversation)
-            elif event == "error":
-                error = data.get("message", "unknown error")
+    try:
+        with resp:
+            for event, data in read_stream(resp):
+                if event == "status":
+                    conversation = data.get("conversationId", conversation)
+                elif event == "delta":
+                    if not isinstance(data.get("t"), str):
+                        raise ValueError("Invalid answer fragment")
+                    answer += data["t"]
+                elif event == "reset":
+                    answer = ""
+                elif event == "done":
+                    done = data
+                    conversation = data.get("conversationId", conversation)
+                    break
+                elif event == "error":
+                    error = data.get("message") or "Unknown assistant error"
+                    break
+    except (OSError, http.client.HTTPException, ValueError):
+        error = "Interrupted or malformed answer stream"
+
+    # A 200 status confirms only that streaming started. Never hand a
+    # partial price or an answer missing eligibility conditions to an agent.
+    if done is None or not answer.strip():
+        error = error or "No complete answer received"
+        answer, done = "", None
 
     actions = [
         {"label": a.get("label"), "url": absolute(a.get("href", ""))}
@@ -150,9 +163,7 @@ def main() -> int:
         for f in result["followups"]:
             print(f"suggested follow-up: {f}")
 
-    if error and not result["answer"]:
-        return 1
-    return 0
+    return 1 if error else 0
 
 
 if __name__ == "__main__":
