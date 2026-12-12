@@ -33,10 +33,12 @@ def estimate_token(link: str) -> str:
     link = link.strip()
     if "://" in link or link.startswith("/"):
         query = urllib.parse.urlparse(link).query
-        values = urllib.parse.parse_qs(query).get("t")
-        if not values:
-            raise ValueError("estimate link has no t= parameter")
-        return values[0]
+        values = urllib.parse.parse_qs(query, keep_blank_values=True).get("t", [])
+        if len(values) != 1:
+            raise ValueError("Estimate link must contain exactly one t parameter")
+        link = values[0].strip()
+    if not link:
+        raise ValueError("Estimate token is empty")
     return link
 
 
@@ -62,6 +64,22 @@ def read_stream(resp):
             data.append(line[5:].strip())
 
 
+def request_failure(args, message, status=None, retry=None) -> int:
+    """Return one machine-readable failure without echoing server bodies or links."""
+    delay = int(retry) if retry and retry.isascii() and retry.isdigit() and len(retry) <= 10 else None
+    if args.json:
+        print(json.dumps({
+            "answer": "", "error": message, "conversationId": args.conversation,
+            "estimateLinkState": None, "toolsUsed": [], "actions": [], "followups": [],
+            "httpStatus": status, "retryAfterSeconds": delay,
+        }, indent=2))
+    else:
+        code = f" {status}" if status else ""
+        detail = f" (retry after {delay}s)" if delay is not None else ""
+        print(f"error{code}{detail}: {message}", file=sys.stderr)
+    return 2 if status in (429, 503) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("message", help="the homeowner's question, in their words")
@@ -76,12 +94,13 @@ def main() -> int:
     body = {"message": args.message[:MAX_MESSAGE_CHARS], "distinctId": DISTINCT_ID}
     if args.conversation:
         body["conversationId"] = args.conversation
-    if args.estimate_link:
+    if args.estimate_link is not None:
+        if args.conversation:
+            return request_failure(args, "Start a new conversation for an estimate link. Omit --conversation.")
         try:
             body["t"] = estimate_token(args.estimate_link)
         except ValueError as err:
-            print(f"error: {err}", file=sys.stderr)
-            return 1
+            return request_failure(args, str(err))
 
     req = urllib.request.Request(
         ENDPOINT,
@@ -97,14 +116,16 @@ def main() -> int:
     try:
         resp = urllib.request.urlopen(req, timeout=120)
     except urllib.error.HTTPError as err:
-        text = err.read().decode("utf-8", "replace").strip()
-        retry = err.headers.get("Retry-After")
-        detail = f" (retry after {retry}s)" if retry else ""
-        print(f"error {err.code}{detail}: {text}", file=sys.stderr)
-        return 2 if err.code in (429, 503) else 1
-    except (urllib.error.URLError, TimeoutError) as err:
-        print(f"error: could not reach {ENDPOINT}: {err}", file=sys.stderr)
-        return 1
+        with err:
+            message = {
+                400: "Invalid request or missing question",
+                413: "Request too large",
+                429: "Rate limit exceeded",
+                503: "Assistant unavailable",
+            }.get(err.code, "Request failed")
+            return request_failure(args, message, err.code, (err.headers or {}).get("Retry-After"))
+    except (OSError, http.client.HTTPException):
+        return request_failure(args, f"Could not reach {ENDPOINT}")
 
     answer, done, error, conversation = "", None, None, args.conversation
     try:

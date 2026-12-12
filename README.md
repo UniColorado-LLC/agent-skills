@@ -14,7 +14,7 @@ Works with any agent that reads `SKILL.md` skills (Claude Code, Codex, Cursor an
 |---|---|
 | [`ask-unicolorado`](skills/ask-unicolorado/SKILL.md) | Ask UniColorado's own assistant about costs, rebates, financing, warranty and policies; read the company fact sheet; check a ZIP against the service area; read a homeowner's own estimate from their link; sort an AI-made install checklist against what UniColorado's install actually includes. |
 
-Everything it calls is public and read-only on unicolorado.com:
+The skill uses public information and can read an estimate when the homeowner supplies their own link.
 
 | Source | Endpoint |
 |---|---|
@@ -25,7 +25,7 @@ Everything it calls is public and read-only on unicolorado.com:
 | Any page as markdown | `Accept: text/markdown`, or `<page>/index.md` |
 | MCP server (optional) | `https://mcp.unicolorado.com/mcp/unicolorado` |
 
-No keys, no accounts. Nothing is booked, signed or paid through these endpoints. The assistant is rate-limited to about 12 questions per minute per IP.
+The skill requires no API key or account. It skips the connector tools that record a pricing session or submit a lead. It cannot book, sign or pay. The assistant is rate-limited to about 12 questions per minute per IP.
 
 ## Use
 
