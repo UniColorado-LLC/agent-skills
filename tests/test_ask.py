@@ -91,3 +91,40 @@ class AskTests(unittest.TestCase):
             self.assertNotIn("private", out.getvalue())
             self.assertIsNone(json.loads(out.getvalue())["httpStatus"])
             self.assertEqual(send.call_count, 0 if flags else 1)
+
+    def test_conflicting_or_ambiguous_estimate_context_stays_local(self):
+        for flags in (
+            ["--conversation", "sample", "--estimate-link", "/ask/?t=example-a"],
+            ["--estimate-link", "/ask/?t=example-a&t=example-b"],
+            ["--estimate-link", "/ask/?t=%20"],
+            ["--estimate-link", "  "],
+            ["--estimate-link", ""],
+        ):
+            with self.subTest(flags=flags):
+                out = io.StringIO()
+                with patch.object(sys, "argv", ["ask.py", "question", "--json", *flags]), \
+                        patch.object(ask.urllib.request, "urlopen", return_value=io.BytesIO(START + PART + DONE)) as send, \
+                        contextlib.redirect_stdout(out):
+                    code = ask.main()
+                send.assert_not_called()
+                self.assertEqual(code, 1)
+                result = json.loads(out.getvalue())
+                self.assertTrue(result["error"])
+                self.assertEqual(result["answer"], "")
+                self.assertNotIn("example-", out.getvalue())
+
+    def test_estimate_first_turn_and_followup_send_one_context_each(self):
+        for flags, expected in (
+            (["--estimate-link", "https://unicolorado.com/ask/?t=example-a&ref=pdf"], {"t": "example-a"}),
+            (["--estimate-link", "example-a"], {"t": "example-a"}),
+            (["--conversation", "sample"], {"conversationId": "sample"}),
+        ):
+            with self.subTest(flags=flags):
+                out = io.StringIO()
+                with patch.object(sys, "argv", ["ask.py", "question", "--json", *flags]), \
+                        patch.object(ask.urllib.request, "urlopen", return_value=io.BytesIO(START + PART + DONE)) as send, \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(ask.main(), 0)
+                body = json.loads(send.call_args.args[0].data)
+                self.assertEqual({k: body[k] for k in ("t", "conversationId") if k in body}, expected)
+                self.assertNotIn("example-a", out.getvalue())

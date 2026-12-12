@@ -10,7 +10,7 @@ JSON body, max 32 KB:
 |---|---|---|
 | `message` | yes | The new question. Cut at 4,000 characters. |
 | `conversationId` | no | From the previous turn. Omit on the first turn. The server keeps the history; never send the transcript. Unknown or expired ids start a fresh conversation (24 h inactivity). |
-| `t` | no | Estimate token from the homeowner's own estimate link (`?t=...`). First turn only; later values are ignored. |
+| `t` | no | Estimate token from the homeowner's own estimate link (`?t=...`). First turn only. An existing conversation keeps its original estimate or lack of one. The client rejects combining an estimate link with a conversation ID. Start a new conversation to change estimates. |
 | `retry` | no | `true` re-answers the last question if it never got a reply. |
 | `distinctId` | no | Analytics id. Agents should send `agent-skill-ask-unicolorado`. Never send an email or phone number. |
 

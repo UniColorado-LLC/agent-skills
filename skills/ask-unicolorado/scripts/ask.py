@@ -33,10 +33,12 @@ def estimate_token(link: str) -> str:
     link = link.strip()
     if "://" in link or link.startswith("/"):
         query = urllib.parse.urlparse(link).query
-        values = urllib.parse.parse_qs(query).get("t")
-        if not values:
-            raise ValueError("estimate link has no t= parameter")
-        return values[0]
+        values = urllib.parse.parse_qs(query, keep_blank_values=True).get("t", [])
+        if len(values) != 1:
+            raise ValueError("Estimate link must contain exactly one t parameter")
+        link = values[0].strip()
+    if not link:
+        raise ValueError("Estimate token is empty")
     return link
 
 
@@ -92,7 +94,9 @@ def main() -> int:
     body = {"message": args.message[:MAX_MESSAGE_CHARS], "distinctId": DISTINCT_ID}
     if args.conversation:
         body["conversationId"] = args.conversation
-    if args.estimate_link:
+    if args.estimate_link is not None:
+        if args.conversation:
+            return request_failure(args, "Start a new conversation for an estimate link. Omit --conversation.")
         try:
             body["t"] = estimate_token(args.estimate_link)
         except ValueError as err:
